@@ -237,8 +237,8 @@ while [[ "$name" =~ ^([^.]+)\.([^.]+.*) ]]; do
         [ -n "$DEBUG" ] && echo "Looking for domain ${testdomain}"
 
         response="$(curl -i -s -X GET --config - "${url}" <<EOF
-                header = "Content-Type: application/json"
-                header = "$authhdr"
+header = "Content-Type: application/json"
+header = "$authhdr"
 EOF
 )"
         sts=$?
@@ -289,8 +289,8 @@ $request"
 EOF
 
         result="$(curl -i -s -X PUT -d "$request" --config - "$url" <<EOF
-                       header = "Content-Type: application/json" 
-                       header = "$authhdr"
+header = "Content-Type: application/json"
+header = "$authhdr"
 EOF
 )"
         sts=$?
@@ -330,7 +330,7 @@ if [ "$op" = "del" ]; then
     [ -n "$DEBUG" ] && echo "Deleting challenge TXT records at: $url" >&2    
 
     current="$(curl -i -s -X DELETE --config - "$url" <<EOF
-                    header = "$authhdr" 
+header = "$authhdr"
 EOF
 )"
 
