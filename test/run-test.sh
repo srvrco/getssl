@@ -52,8 +52,19 @@ function dynu-api-request() {
 
 function add-dynu-domain() {
   local domain=$1
+  local domain_id
 
   echo "Creating Dynu domain: $domain"
+
+  # Reuse a domain left over from a previous run (where cleanup did not get the
+  # chance to run) rather than failing to create it
+  domain_id=$(get-dynu-domain-id "$domain") || return 1
+  if [ -n "$domain_id" ]; then
+    echo "Dynu domain $domain already exists (id $domain_id), reusing it"
+    DYNU_DOMAINS+=("$domain")
+    return 0
+  fi
+
   dynu-api-request "create Dynu domain '$domain'" -X POST "$DYNU_API_URL" \
     -d '{
       "name": "'"${domain}"'",
