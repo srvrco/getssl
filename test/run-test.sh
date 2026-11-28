@@ -2,74 +2,146 @@
 
 set -e
 
-function add-dynu-domain() {
-  domain=$1
-  curl --silent --fail-with-body -X POST "https://api.dynu.com/v2/dns" \
-  -H "accept: application/json" \
-  -H "API-Key: $DYNU_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "'"${domain}"'",
-    "ipv4Address": "1.2.3.4",
-    "ttl": 60,
-    "ipv4": true,
-    "ipv6": false
-  }'
-}
+DYNU_API_URL="https://api.dynu.com/v2/dns"
+# Dynu domains created by this run, removed again by the cleanup trap
+DYNU_DOMAINS=()
 
-function get-dynu-domain-id() {
-  domain=$1
-  curl --silent --fail-with-body -X GET "https://api.dynu.com/v2/dns" \
-  -H "accept: application/json" \
-  -H "API-Key: $DYNU_API_KEY" | \
-  jq -r ".domains[] | select(.name == \"${domain}\") | .id"
-}
+# Perform a request against the Dynu API and print the response body on stdout.
+# A connection problem or a non-2xx status is reported on stderr, naming the
+# request that failed and the response received, and a non-zero status is
+# returned.
+# usage: dynu-api-request "<description of the request>" <curl arguments...>
+function dynu-api-request() {
+  local description=$1
+  shift
+  local response status body rc=0
 
-function remove-dynu-domain() {
-  domain=$1
-  echo "Removing dynu domain: $domain"
-  domain_id=$(get-dynu-domain-id "$domain")
-  echo "Found id for dynu domain: $domain = $domain_id"
-  if [ -n "$domain_id" ] && [ "$domain_id" != "null" ]; then
-    curl --silent --fail-with-body -X DELETE "https://api.dynu.com/v2/dns/${domain_id}" \
-    -H "accept: application/json" \
-    -H "API-Key: $DYNU_API_KEY"
-    echo "Domain $domain removed successfully"
-  else
-    echo "Domain $domain not found or already removed"
+  if [ -z "${DYNU_API_KEY:-}" ]; then
+    echo "ERROR: $description failed - DYNU_API_KEY is not set" >&2
+    return 1
   fi
-}
 
-function add-dynu-cname() {
-  subdomain=$1
-  domain=$2
-  target=$3
-  echo "Creating CNAME record: ${subdomain}.${domain} -> ${target}"
-  domain_id=$(get-dynu-domain-id "$domain")
-  if [ -n "$domain_id" ] && [ "$domain_id" != "null" ]; then
-   curl --silent --fail-with-body -X POST "https://api.dynu.com/v2/dns/${domain_id}/record" \
+  # --show-error is needed as --silent hides curl's own error messages
+  response=$(curl --silent --show-error \
+    --write-out '\n%{http_code}' \
     -H "accept: application/json" \
     -H "API-Key: $DYNU_API_KEY" \
     -H "Content-Type: application/json" \
-    -d '{
-      "nodeName": "'"${subdomain}"'",
-      "recordType": "CNAME",
-      "state": true,
-      "host": "'"${target}"'"
-    }'
-  else
-    echo "Error: Domain $domain not found"
+    "$@") || rc=$?
+
+  if [ $rc -ne 0 ]; then
+    echo "ERROR: $description failed - unable to contact the Dynu API (curl exit code $rc)" >&2
     return 1
   fi
+
+  # --write-out appends the HTTP status code after the response body
+  status=${response##*$'\n'}
+  body=${response%$'\n'*}
+
+  if [[ $status != 2* ]]; then
+    echo "ERROR: $description failed - the Dynu API returned HTTP $status" >&2
+    echo "       Response: ${body:-<empty response>}" >&2
+    case $status in
+      401|403) echo "       Check that DYNU_API_KEY is valid and not IP restricted from this address" >&2 ;;
+    esac
+    return 1
+  fi
+
+  printf '%s\n' "$body"
+}
+
+function add-dynu-domain() {
+  local domain=$1
+
+  echo "Creating Dynu domain: $domain"
+  dynu-api-request "create Dynu domain '$domain'" -X POST "$DYNU_API_URL" \
+    -d '{
+      "name": "'"${domain}"'",
+      "ipv4Address": "1.2.3.4",
+      "ttl": 60,
+      "ipv4": true,
+      "ipv6": false
+    }' >/dev/null || return 1
+
+  DYNU_DOMAINS+=("$domain")
+  echo "Dynu domain $domain created"
+}
+
+# Print the id of a domain in the Dynu account, or nothing if the domain is not
+# in the account
+function get-dynu-domain-id() {
+  local domain=$1
+  local body
+
+  body=$(dynu-api-request "look up Dynu domain '$domain'" -X GET "$DYNU_API_URL") || return 1
+  jq -r --arg domain "$domain" '.domains[] | select(.name == $domain) | .id // empty' <<<"$body"
+}
+
+function remove-dynu-domain() {
+  local domain=$1
+  local domain_id
+
+  echo "Removing dynu domain: $domain"
+
+  domain_id=$(get-dynu-domain-id "$domain") || return 1
+  if [ -z "$domain_id" ]; then
+    echo "Domain $domain not found or already removed"
+    return 0
+  fi
+
+  echo "Found id for dynu domain: $domain = $domain_id"
+  if ! dynu-api-request "remove Dynu domain '$domain' (id $domain_id)" -X DELETE "${DYNU_API_URL}/${domain_id}" >/dev/null; then
+    return 1
+  fi
+  echo "Domain $domain removed successfully"
+}
+
+function add-dynu-cname() {
+  local subdomain=$1
+  local domain=$2
+  local target=$3
+  local domain_id
+
+  echo "Creating CNAME record: ${subdomain}.${domain} -> ${target}"
+
+  domain_id=$(get-dynu-domain-id "$domain") || return 1
+  if [ -z "$domain_id" ]; then
+    echo "ERROR: create CNAME record ${subdomain}.${domain} failed - domain $domain was not found in the Dynu account" >&2
+    return 1
+  fi
+
+  if ! dynu-api-request "create CNAME record ${subdomain}.${domain} -> ${target}" \
+      -X POST "${DYNU_API_URL}/${domain_id}/record" \
+      -d '{
+        "nodeName": "'"${subdomain}"'",
+        "recordType": "CNAME",
+        "state": true,
+        "host": "'"${target}"'"
+      }' >/dev/null; then
+    echo "       This is the acme-dns side of the $OS test - check ACMEDNS_SUBDOMAIN (${ACMEDNS_SUBDOMAIN:-<not set>}) and that the CNAME record does not already exist" >&2
+    return 1
+  fi
+
+  echo "CNAME record ${subdomain}.${domain} -> ${target} created"
 }
 
 # Cleanup function to remove dynu domains on exit
-cleanup() {
-  if [[ ("$OS" == *"dynu"* || "$OS" == *"acmedns"*)]] && [ -n "$DYNU_API_KEY" ]; then
+function cleanup() {
+  local exit_code=$?
+  local domain
+
+  if [[ ( "$OS" == *"dynu"* || "$OS" == *"acmedns"* ) ]] && [ -n "${DYNU_API_KEY:-}" ]; then
     echo "Cleaning up domains..."
-    remove-dynu-domain "$ALIAS"
-    remove-dynu-domain "wild-$ALIAS"
+    for domain in "${DYNU_DOMAINS[@]}"; do
+      # keep removing the remaining domains even if one of them fails
+      if ! remove-dynu-domain "$domain"; then
+        echo "ERROR: could not remove Dynu domain $domain - it may still exist in the Dynu account" >&2
+        exit_code=1
+      fi
+    done
   fi
+
+  exit $exit_code
 }
 
 # Set up trap to run cleanup on exit
@@ -135,26 +207,24 @@ elif [[ "$OS" == *"dynu"* ]]; then
   ALIAS="${REPO}${OS%-dynu}-getssl.freeddns.org"
   STAGING="--env STAGING=true --env dynamic_dns=dynu"
   GETSSL_OS="${OS%-dynu}"
-  if [ -n "$DYNU_API_KEY" ]; then
-    echo "Creating Dynu domains for $OS..."
-    add-dynu-domain "$ALIAS"
-    add-dynu-domain "wild-$ALIAS"
-  else
-    echo "Warning: DYNU_API_KEY not set, skipping domain creation"
-  fi
+  echo "Creating Dynu domains for $OS ($ALIAS)..."
+  add-dynu-domain "$ALIAS"
+  add-dynu-domain "wild-$ALIAS"
 elif [[ "$OS" == *"acmedns"* ]]; then
   ALIAS="${REPO}${OS}-getssl.freeddns.org"
   STAGING="--env STAGING=true --env dynamic_dns=acmedns"
   GETSSL_OS="${OS%-acmedns}"
-  if [ -n "$DYNU_API_KEY" ]; then
-    echo "Creating Dynu domains for $OS ($ALIAS)..."
-    add-dynu-domain "$ALIAS"
-    add-dynu-domain "wild-$ALIAS"
-    add-dynu-cname "_acme-challenge" "$ALIAS" "${ACMEDNS_SUBDOMAIN}.auth.acme-dns.io"
-    add-dynu-cname "_acme-challenge" "wild-$ALIAS" "${ACMEDNS_SUBDOMAIN}.auth.acme-dns.io"
-  else
-    echo "Warning: DYNU_API_KEY not set, skipping domain creation"
-  fi
+  # ACMEDNS_SUBDOMAIN is needed for the CNAME target, so check the acme-dns
+  # credentials before creating anything in Dynu
+  : "${ACMEDNS_API_KEY:?the $OS test needs ACMEDNS_API_KEY set}"
+  : "${ACMEDNS_API_USER:?the $OS test needs ACMEDNS_API_USER set}"
+  : "${ACMEDNS_SUBDOMAIN:?the $OS test needs ACMEDNS_SUBDOMAIN set, it is also the target of the _acme-challenge CNAME}"
+  echo "Creating Dynu domains for $OS ($ALIAS)..."
+  add-dynu-domain "$ALIAS"
+  add-dynu-domain "wild-$ALIAS"
+  ACMEDNS_CNAME_TARGET="${ACMEDNS_SUBDOMAIN}.auth.acme-dns.io"
+  add-dynu-cname "_acme-challenge" "$ALIAS" "$ACMEDNS_CNAME_TARGET"
+  add-dynu-cname "_acme-challenge" "wild-$ALIAS" "$ACMEDNS_CNAME_TARGET"
 elif [[ "$OS" == "bash"* ]]; then
   GETSSL_OS="alpine"
 fi
