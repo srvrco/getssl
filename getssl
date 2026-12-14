@@ -309,6 +309,7 @@
 # 2026-10-26 Don't block renewal when the CA has no ARI info for a cert (#924)
 # 2026-10-27 Renew once a third of the certificate lifetime remains (RENEW_ALLOW optional)
 # 2026-11-08 Fall back to expiry checks for invalid ARI renewal windows (2.53)
+# 2026-12-14 Default to secp384r1 and upgrade P-256 keys/certs
 # ----------------------------------------------------------------------------------------
 
 case :$SHELLOPTS: in
@@ -321,7 +322,7 @@ VERSION="2.53"
 
 # defaults
 ACCOUNT_KEY_LENGTH=4096
-ACCOUNT_KEY_TYPE="prime256v1"
+ACCOUNT_KEY_TYPE="secp384r1"
 ACME_RESPONSE_PENDING_WAIT=5
 ARI_ENABLE="true"
 CA_CERT_LOCATION=""
@@ -355,7 +356,7 @@ OCSP_MUST_STAPLE="false"
 ORIG_UMASK=$(umask)
 PREFERRED_CHAIN=""              # Set this to use an alternative root certificate
 PREVIOUSLY_VALIDATED="true"
-PRIVATE_KEY_ALG="prime256v1"
+PRIVATE_KEY_ALG="secp384r1"
 PROFILE=""
 RELOAD_CMD=""
 RENEW_ALLOW=""                  # Days before expiry to allow renewal, empty = 1/3 of the lifetime, ignored if longer than the lifetime
@@ -1235,6 +1236,54 @@ create_key() { # create a domain key (if it doesn't already exist)
     if [[ -e "${key_loc%.*}.csr" ]]; then
       rm -f "${key_loc%.*}.csr"
     fi
+  fi
+}
+
+get_key_alg() { # print the algorithm of a private key (empty if unknown)
+  local key_file="$1"
+  if openssl rsa -in "$key_file" -noout 2>/dev/null; then
+    echo "rsa"
+  elif openssl ec -in "$key_file" -noout 2>/dev/null; then
+    openssl ec -in "$key_file" -noout -text 2>/dev/null \
+      | sed -n 's/^ *ASN1 OID: *//p' | head -1
+  fi
+}
+
+get_cert_alg() { # print the public key algorithm of a certificate (empty if unknown)
+  local cert_file="$1"
+  local alg
+  alg=$(openssl x509 -in "$cert_file" -noout -text 2>/dev/null \
+        | sed -n 's/^ *Public Key Algorithm: *//p' | head -1)
+  case "$alg" in
+    rsaEncryption) echo "rsa" ;;
+    id-ecPublicKey)
+      openssl x509 -in "$cert_file" -noout -text 2>/dev/null \
+        | sed -n 's/^ *ASN1 OID: *//p' | head -1 ;;
+  esac
+}
+
+check_key_alg() { # recreate a key which doesn't match the configured algorithm
+  local key_file="$1"
+  local key_alg="$2"
+  local current_alg
+  [[ -s "$key_file" ]] || return 0
+  current_alg=$(get_key_alg "$key_file")
+  if [[ -n "$current_alg" ]] && [[ "$current_alg" != "$key_alg" ]]; then
+    info "${DOMAIN}: private key $key_file uses $current_alg, recreating it as $key_alg"
+    rm -f "$key_file"
+    _FORCE_RENEW=1
+  fi
+}
+
+check_cert_alg() { # renew a certificate which doesn't match the configured algorithm
+  local cert_file="$1"
+  local cert_alg="$2"
+  local current_alg
+  [[ -s "$cert_file" ]] || return 0
+  current_alg=$(get_cert_alg "$cert_file")
+  if [[ -n "$current_alg" ]] && [[ "$current_alg" != "$cert_alg" ]]; then
+    info "${DOMAIN}: certificate $cert_file uses $current_alg, renewing with $cert_alg"
+    _FORCE_RENEW=1
   fi
 }
 
@@ -3246,7 +3295,7 @@ write_domain_template() { # write out a template file for a domain.
 		#PROFILE=""
 
 		# Private key types - can be rsa, prime256v1, secp384r1 or secp521r1
-		#PRIVATE_KEY_ALG="rsa"
+		#PRIVATE_KEY_ALG="secp384r1"
 
 		# Additional domains - this could be multiple domains / subdomains in a comma separated list
 		# Note: this is Additional domains - so should not include the primary domain.
@@ -3342,8 +3391,8 @@ write_getssl_template() { # write out the main template file
 	ACCOUNT_KEY="$WORKING_DIR/account.key"
 
 	# Account key and private key types - can be rsa, prime256v1, secp384r1 or secp521r1
-	#ACCOUNT_KEY_TYPE="rsa"
-	PRIVATE_KEY_ALG="prime256v1"
+	#ACCOUNT_KEY_TYPE="secp384r1"
+	PRIVATE_KEY_ALG="secp384r1"
 	#REUSE_PRIVATE_KEY="true"
 
 	# Preferred Chain - use an different certificate root from the default
@@ -3903,21 +3952,17 @@ else
 fi
 debug "created SAN list = $SANLIST"
 
-# check if private key alg has changed from RSA to EC (or vice versa)
-if [[ "$DUAL_RSA_ECDSA" == "false" ]] && [[ -s "$DOMAIN_DIR/${DOMAIN}.key" ]]; then
-  case "${PRIVATE_KEY_ALG}" in
-    rsa)
-      if grep -q -- "-----BEGIN EC PRIVATE KEY-----" "$DOMAIN_DIR/${DOMAIN}.key"; then
-        rm -f "$DOMAIN_DIR/${DOMAIN}.key"
-        _FORCE_RENEW=1
-      fi ;;
-    prime256v1|secp384r1|secp521r1)
-      if grep -q -- "-----BEGIN RSA PRIVATE KEY-----" "$DOMAIN_DIR/${DOMAIN}.key" \
-      || grep -q -- "-----BEGIN PRIVATE KEY-----" "$DOMAIN_DIR/${DOMAIN}.key"; then
-        rm -f "$DOMAIN_DIR/${DOMAIN}.key"
-        _FORCE_RENEW=1
-      fi ;;
-  esac
+# check that existing keys and certificates use the configured key algorithm
+if [[ $_SHOW_ACCOUNT_ID -eq 0 ]]; then
+  if [[ "$DUAL_RSA_ECDSA" == "false" ]]; then
+    check_key_alg "$DOMAIN_DIR/${DOMAIN}.key" "$PRIVATE_KEY_ALG"
+    check_cert_alg "$CERT_FILE" "$PRIVATE_KEY_ALG"
+  else
+    check_key_alg "$DOMAIN_DIR/${DOMAIN}.key" "rsa"
+    check_key_alg "$DOMAIN_DIR/${DOMAIN}.ec.key" "$PRIVATE_KEY_ALG"
+    check_cert_alg "$CERT_FILE" "rsa"
+    check_cert_alg "${CERT_FILE%.*}.ec.crt" "$PRIVATE_KEY_ALG"
+  fi
 fi
 
 # if there is an existing certificate file, check details.
