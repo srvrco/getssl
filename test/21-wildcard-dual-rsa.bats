@@ -52,6 +52,7 @@ EOF
 DUAL_RSA_ECDSA="true"
 ACCOUNT_KEY_TYPE="prime256v1"
 PRIVATE_KEY_ALG="prime256v1"
+UPGRADE_PRIME256V1="false"
 EOF
 
     check_nginx

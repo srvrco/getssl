@@ -589,7 +589,7 @@ All variables below can be set at either the account level (`~/.getssl/getssl.cf
 | `OCSP_MUST_STAPLE` | `"false"` | Add the OCSP Must-Staple extension to the certificate |
 | `PREFERRED_CHAIN` | `""` | Substring match against issuer CN to select a specific root chain |
 | `PREVENT_NON_INTERACTIVE_RENEWAL` | `"false"` | Disallow non-interactive (cron) reissue of this certificate |
-| `PRIVATE_KEY_ALG` | `"secp384r1"` | Domain key algorithm (`rsa`, `prime256v1`, `secp384r1`, `secp521r1`) |
+| `PRIVATE_KEY_ALG` | `"secp384r1"` | Domain key algorithm (`rsa`, `prime256v1`, `secp384r1`, `secp521r1`); P-256 is upgraded to P-384 by default |
 | `PROFILE` | `""` | ACME certificate profile name, if offered by the CA |
 | `PUBLIC_DNS_SERVER` | `""` | Public DNS server to consult alongside the authoritative servers |
 | `RELOAD_CMD` | `""` | Command(s) to reload services after installing a new certificate |
@@ -604,6 +604,7 @@ All variables below can be set at either the account level (`~/.getssl/getssl.cf
 | `SSH_OPTS` | `""` | Extra options passed to `ssh` (e.g. `-p 1234 -i identity_file`) |
 | `SSLCONF` | `openssl.cnf` | Path to the OpenSSL configuration file |
 | `TOKEN_USER_ID` | `""` | User (and group, as `user.group`) that should own the token file |
+| `UPGRADE_PRIME256V1` | `"true"` | Upgrade `prime256v1` domain keys to `secp384r1`; set to `"false"` to keep P-256 |
 | `USE_SINGLE_ACL` | `"false"` | Apply the first `ACL` entry to all domains, including each SAN |
 | `VALIDATE_VIA_DNS` | `"false"` | Use the DNS-01 challenge instead of HTTP-01 |
 

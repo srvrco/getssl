@@ -57,6 +57,7 @@ teardown_file() {
     init_getssl
     cat <<- 'EOF' > "${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/getssl_test_specific.cfg"
 PRIVATE_KEY_ALG="prime256v1"
+UPGRADE_PRIME256V1="false"
 EOF
     create_certificate
     assert_success
@@ -70,11 +71,14 @@ EOF
     if [ -n "$STAGING" ]; then
         skip "Using staging server, skipping internal test"
     fi
-    rm -f "${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/getssl_test_specific.cfg"
+    cat <<- 'EOF' > "${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/getssl_test_specific.cfg"
+PRIVATE_KEY_ALG="prime256v1"
+EOF
 
     run ${CODE_DIR}/getssl -U -d $GETSSL_HOST
     assert_success
     refute_line --partial "certificate is valid for more than"
+    assert_line --partial "WARNING: PRIVATE_KEY_ALG 'prime256v1' is being upgraded to secp384r1"
     assert_line --partial "recreating it as secp384r1"
     assert_line --partial "renewing with secp384r1"
     check_output_for_errors

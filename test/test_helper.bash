@@ -72,31 +72,30 @@ whitelist_array=(
   "DNS problem"
   "acme:error:badNonce"
   "acme:error:dns"
+  "WARNING: PRIVATE_KEY_ALG 'prime256v1' is being upgraded to secp384r1"
 )
 
 check_output_for_errors() {
-  # check if the output contains a whitelisted phrase, if it does, don't check for the phrase "Error"
-  contains_whitelisted_phrase=0
+  local original_output="$output"
+  local phrase
+
+  # Ignore whitelisted lines, but still check the rest of the output for errors.
   for phrase in "${whitelist_array[@]}"; do
-    #echo "# DEBUG: checking output for whitelisted phrase: $phrase"
-    if grep -qE "$phrase" <<<"$output"; then
-      contains_whitelisted_phrase=1
-      break
-    fi
+    output=$(printf '%s\n' "$output" | grep -Fv -- "$phrase" || :)
   done
 
-  if [[ $contains_whitelisted_phrase -eq 0 ]]; then
-    refute_output --regexp '[^_][Ee][Rr][Rr][Oo][Rr]'
-  fi
-
+  refute_output --regexp '[^_][Ee][Rr][Rr][Oo][Rr]'
   refute_output --regexp '[Ff][Aa][Ii][Ll][Ee][Dd]'
   refute_output --regexp '[^_][Ww][Aa][Rr][Nn][Ii][Nn][Gg]'
-  refute_line --partial 'command not found'
+  refute_output --regexp 'command not found'
+
+  output="$original_output"
 }
 
 cleanup_environment() {
-  if [ -f ${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/getssl_test_specific.cfg ]; then
-    rm ${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/getssl_test_specific.cfg
+  local test_specific_config="${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/getssl_test_specific.cfg"
+  if [ -f "$test_specific_config" ]; then
+    rm "$test_specific_config"
   fi
   if [ -z "$STAGING" ]; then
     curl --silent -X POST -d '{"host":"'"$GETSSL_HOST"'"}' http://10.30.50.3:8055/clear-a

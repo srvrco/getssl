@@ -24,6 +24,7 @@ teardown() {
     setup_environment
     init_getssl
     sed -e 's/rsa/prime256v1/g' < "${CODE_DIR}/test/test-config/${CONFIG_FILE}" > "${INSTALL_DIR}/.getssl/${GETSSL_HOST}/getssl.cfg"
+    echo 'UPGRADE_PRIME256V1="false"' >> "${INSTALL_DIR}/.getssl/${GETSSL_HOST}/getssl.cfg"
     run ${CODE_DIR}/getssl -U -d "$GETSSL_HOST"
     assert_success
     check_output_for_errors

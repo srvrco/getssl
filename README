@@ -655,7 +655,8 @@ those at the account level.
                                                                  reissue of this certificate
 
   PRIVATE_KEY_ALG                   "secp384r1"                  Domain key algorithm (rsa, prime256v1,
-                                                                 secp384r1, secp521r1)
+                                                                 secp384r1, secp521r1);
+                                                                 P-256 is upgraded to P-384 by default
 
   PROFILE                           ""                           ACME certificate profile name, if
                                                                  offered by the CA
@@ -701,6 +702,9 @@ those at the account level.
 
   TOKEN_USER_ID                     ""                           User (and group, as user.group) that
                                                                  should own the token file
+
+  UPGRADE_PRIME256V1                  "true"                       Upgrade P-256 domain keys to P-384;
+                                                                 set false to keep P-256
 
   USE_SINGLE_ACL                    "false"                      Apply the first ACL entry to all
                                                                  domains, including each SAN
