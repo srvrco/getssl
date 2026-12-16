@@ -526,7 +526,7 @@ those at the account level.
 
   ACCOUNT_KEY                       "$WORKING_DIR/account.key"   Path to the account key file
 
-  ACCOUNT_KEY_TYPE                  "secp384r1"                  Account key type (rsa, prime256v1,
+  ACCOUNT_KEY_TYPE                  "rsa"                        Account key type (rsa, prime256v1,
                                                                  secp384r1, secp521r1)
 
   ACL                                                            Challenge file locations for the
@@ -759,9 +759,9 @@ Elliptic curve keys
 
 You can use Elliptic curve keys for both the account key and the domain
 key (different of course, don’t use the same key for both). secp384r1
-(NIST P-384) is the default; prime256v1 (NIST P-256) is also fully
-supported. secp521r1 (NIST P-521) is included in the code, but not
-currently supported by Let’s Encrypt).
+(NIST P-384) is the default; prime256v1 (NIST P-256) is supported, but
+deprecated. secp521r1 (NIST P-521) is included in the code, but not
+currently supported by Let’s Encrypt.
 
 If an existing private key or certificate uses a different algorithm to
 PRIVATE_KEY_ALG, getssl recreates the key and renews the certificate

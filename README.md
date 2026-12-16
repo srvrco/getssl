@@ -548,7 +548,7 @@ All variables below can be set at either the account level (`~/.getssl/getssl.cf
 | `ACCOUNT_EMAIL` | `""` | Contact email for the ACME account (used for expiry reminders, etc.) |
 | `ACCOUNT_KEY_LENGTH` | `4096` | Account key length in bits |
 | `ACCOUNT_KEY` | `"$WORKING_DIR/account.key"` | Path to the account key file |
-| `ACCOUNT_KEY_TYPE` | `"secp384r1"` | Account key type (`rsa`, `prime256v1`, `secp384r1`, `secp521r1`) |
+| `ACCOUNT_KEY_TYPE` | `"rsa"` | Account key type (`rsa`, `prime256v1`, `secp384r1`, `secp521r1`) |
 | `ACL` | | Challenge file locations for the domain and each SAN (local, `ssh:`, `ftp:`, `sftp:`, `davs:`) |
 | `ACME_RESPONSE_PENDING_WAIT` | `5` | Seconds to wait between polling when ACME status is pending/processing |
 | `AGREEMENT` | `""` | Terms-of-service agreement URL; if blank, the CA's current agreement is used |
@@ -651,9 +651,9 @@ protocol.
 
 You can use Elliptic curve keys for both the account key and the domain
 key (different of course, don't use the same key for both). secp384r1
-(NIST P-384) is the default; prime256v1 (NIST P-256) is also fully
-supported. secp521r1 (NIST P-521) is included in the code, but not
-currently supported by Let's Encrypt).
+(NIST P-384) is the default; prime256v1 (NIST P-256) is supported, but
+deprecated. secp521r1 (NIST P-521) is included in the code, but not
+currently supported by Let's Encrypt.
 
 If an existing private key or certificate uses a different algorithm to
 `PRIVATE_KEY_ALG`, getssl recreates the key and renews the certificate

@@ -5,13 +5,30 @@ load '/bats-assert/load.bash'
 load '/getssl/test/test_helper.bash'
 
 
+key_curve() {
+    openssl ec -in "$1" -noout -text 2>/dev/null \
+        | awk '/ASN1 OID:/ { print $3; exit }'
+}
+
+certificate_curve() {
+    openssl x509 -in "$1" -noout -text 2>/dev/null \
+        | awk '/ASN1 OID:/ { print $3; exit }'
+}
+
+assert_certificate_curve() {
+    local expected_curve="$1"
+    local domain_dir="${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}"
+    assert_equal "$(key_curve "${domain_dir}/${GETSSL_CMD_HOST}.key")" "$expected_curve"
+    assert_equal "$(certificate_curve "${domain_dir}/${GETSSL_CMD_HOST}.crt")" "$expected_curve"
+}
+
 setup() {
-    [ ! -f $BATS_RUN_TMPDIR/failed.skip ] || skip "skipping tests after first failure"
+    [ ! -f "$BATS_RUN_TMPDIR/failed.skip" ] || skip "skipping tests after first failure"
 }
 
 
 teardown() {
-    [ -n "$BATS_TEST_COMPLETED" ] || touch $BATS_RUN_TMPDIR/failed.skip
+    [ -n "$BATS_TEST_COMPLETED" ] || touch "$BATS_RUN_TMPDIR/failed.skip"
 }
 
 
@@ -19,15 +36,19 @@ teardown() {
     if [ -z "$STAGING" ]; then
         skip "Running local tests this is a staging server test"
     fi
+    # shellcheck disable=SC2034
     CONFIG_FILE="getssl-dns01.cfg"
 
     setup_environment
     init_getssl
-    sed -e 's/rsa/prime256v1/g' < "${CODE_DIR}/test/test-config/${CONFIG_FILE}" > "${INSTALL_DIR}/.getssl/${GETSSL_HOST}/getssl.cfg"
-    echo 'UPGRADE_PRIME256V1="false"' >> "${INSTALL_DIR}/.getssl/${GETSSL_HOST}/getssl.cfg"
-    run ${CODE_DIR}/getssl -U -d "$GETSSL_HOST"
+    cat <<- EOF > "${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/getssl_test_specific.cfg"
+PRIVATE_KEY_ALG=prime256v1
+UPGRADE_PRIME256V1="false"
+EOF
+    create_certificate
     assert_success
     check_output_for_errors
+    assert_certificate_curve "prime256v1"
 }
 
 
@@ -35,9 +56,10 @@ teardown() {
     if [ -z "$STAGING" ]; then
         skip "Running local tests this is a staging server test"
     fi
-    run ${CODE_DIR}/getssl -U -d -f $GETSSL_HOST
+    run "${CODE_DIR}/getssl" -U -d -f "$GETSSL_HOST"
     assert_success
     check_output_for_errors
+    assert_certificate_curve "prime256v1"
     cleanup_environment
 }
 
@@ -46,14 +68,18 @@ teardown() {
     if [ -z "$STAGING" ]; then
         skip "Running local tests this is a staging server test"
     fi
+    # shellcheck disable=SC2034
     CONFIG_FILE="getssl-dns01.cfg"
 
     setup_environment
     init_getssl
-    sed -e 's/rsa/secp384r1/g' < "${CODE_DIR}/test/test-config/${CONFIG_FILE}" > "${INSTALL_DIR}/.getssl/${GETSSL_HOST}/getssl.cfg"
-    run ${CODE_DIR}/getssl -U -d "$GETSSL_HOST"
+    cat <<- EOF > "${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/getssl_test_specific.cfg"
+PRIVATE_KEY_ALG=secp384r1
+EOF
+    create_certificate
     assert_success
     check_output_for_errors
+    assert_certificate_curve "secp384r1"
 }
 
 
@@ -61,9 +87,10 @@ teardown() {
     if [ -z "$STAGING" ]; then
         skip "Running local tests this is a staging server test"
     fi
-    run ${CODE_DIR}/getssl -U -d -f $GETSSL_HOST
+    run "${CODE_DIR}/getssl" -U -d -f "$GETSSL_HOST"
     assert_success
     check_output_for_errors
+    assert_certificate_curve "secp384r1"
     cleanup_environment
 }
 
