@@ -1271,6 +1271,9 @@ check_key_alg() { # recreate a key which doesn't match the configured algorithm
   current_alg=$(get_key_alg "$key_file")
   if [[ -n "$current_alg" ]] && [[ "$current_alg" != "$key_alg" ]]; then
     info "${DOMAIN}: private key $key_file uses $current_alg, recreating it as $key_alg"
+    if [[ ! -t 0 ]] && [[ "$PREVENT_NON_INTERACTIVE_RENEWAL" == "true" ]]; then
+      error_exit "${DOMAIN}: key algorithm upgrade requires renewal, but PREVENT_NON_INTERACTIVE_RENEWAL=true"
+    fi
     rm -f "$key_file"
     _FORCE_RENEW=1
   fi
