@@ -308,8 +308,8 @@
 # 2026-10-05 Fix missing root cert from fullchain.crt in the archive (tom1v)
 # 2026-10-26 Don't block renewal when the CA has no ARI info for a cert (#924)
 # 2026-10-27 Renew once a third of the certificate lifetime remains (RENEW_ALLOW optional)
-# 2026-11-08 Fall back to expiry checks for invalid ARI renewal windows (2.53)
-# 2026-12-14 Default to secp384r1 and upgrade P-256 keys/certs
+# 2026-11-08 Fall back to expiry checks for invalid ARI renewal windows (#928)(zhechen-cs)
+# 2026-12-14 Default to secp384r1 and upgrade P-256 keys/certs (2.53)
 # ----------------------------------------------------------------------------------------
 
 case :$SHELLOPTS: in
