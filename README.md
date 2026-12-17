@@ -392,7 +392,7 @@ AGREEMENT="https://letsencrypt.org/documents/LE-SA-v1.0.1-July-27-2015.pdf"
 ACCOUNT_EMAIL="me@example.com"
 ACCOUNT_KEY_LENGTH=4096
 ACCOUNT_KEY="/home/user/.getssl/account.key"
-PRIVATE_KEY_ALG="rsa"
+PRIVATE_KEY_ALG="secp384r1"
 
 # The time period within which you want to allow renewal of a certificate - this prevents hitting some of the rate limits.
 # Leave this blank (the default) to renew once a third of the certificate lifetime remains, so a
@@ -420,7 +420,7 @@ config file (again called `getssl.cfg`). An example of which is:
 
 #AGREEMENT="https://letsencrypt.org/documents/LE-SA-v1.1.1-August-1-2016.pdf"
 
-PRIVATE_KEY_ALG="rsa"
+PRIVATE_KEY_ALG="secp384r1"
 
 # Additional domains - this could be multiple domains / subdomains in a comma separated list
 SANS="www.example.org"
