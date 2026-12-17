@@ -1288,6 +1288,7 @@ check_cert_alg() { # renew a certificate which doesn't match the configured algo
   if [[ -n "$current_alg" ]] && [[ "$current_alg" != "$cert_alg" ]]; then
     info "${DOMAIN}: certificate $cert_file uses $current_alg, renewing with $cert_alg"
     _FORCE_RENEW=1
+    _RECREATE_CSR=1
   fi
 }
 
