@@ -343,12 +343,12 @@ only giving output if there are issues / errors.
 -   The -q flag is “quiet” so that it only outputs and emails me if
     there was an error / issue.
 
-Certificates are renewed once a third of their lifetime remains, so a 90 day
-certificate is renewed 30 days before expiry, a 45 day certificate 15 days
-before expiry and a 6 day (short lived) certificate 2 days before expiry. If
-you use a CA profile which issues short lived certificates, run getssl more
-often (for example hourly) so that there are several opportunities to renew
-before the certificate expires.
+Certificates are renewed once a third of their lifetime remains, so a 90
+day certificate is renewed 30 days before expiry, a 45 day certificate
+15 days before expiry and a 6 day (short lived) certificate 2 days
+before expiry. If you use a CA profile which issues short lived
+certificates, run getssl more often (for example hourly) so that there
+are several opportunities to renew before the certificate expires.
 
 Structure
 
@@ -371,10 +371,11 @@ simple bash file containing variables, an example of which is:
     ACCOUNT_EMAIL="me@example.com"
     ACCOUNT_KEY_LENGTH=4096
     ACCOUNT_KEY="/home/user/.getssl/account.key"
-    PRIVATE_KEY_ALG="rsa"
+    PRIVATE_KEY_ALG="secp384r1"
 
     # The time period within which you want to allow renewal of a certificate - this prevents hitting some of the rate limits.
-    # Leave this blank (the default) to renew once a third of the certificate lifetime remains.
+    # Leave this blank (the default) to renew once a third of the certificate lifetime remains, so a
+    # 90 day certificate renews 30 days before expiry, a 45 day certificate 15 days and a 6 day certificate 2 days.
     # A value longer than the certificate lifetime is ignored.
     #RENEW_ALLOW=""
 
@@ -396,7 +397,7 @@ config file (again called getssl.cfg). An example of which is:
 
     #AGREEMENT="https://letsencrypt.org/documents/LE-SA-v1.1.1-August-1-2016.pdf"
 
-    PRIVATE_KEY_ALG="rsa"
+    PRIVATE_KEY_ALG="secp384r1"
 
     # Additional domains - this could be multiple domains / subdomains in a comma separated list
     SANS="www.example.org"
@@ -654,8 +655,9 @@ those at the account level.
   PREVENT_NON_INTERACTIVE_RENEWAL   "false"                      Disallow non-interactive (cron)
                                                                  reissue of this certificate
 
-  PRIVATE_KEY_ALG                   "rsa"                        Domain key algorithm (rsa, prime256v1,
-                                                                 secp384r1, secp521r1)
+  PRIVATE_KEY_ALG                   "secp384r1"                  Domain key algorithm (rsa, prime256v1,
+                                                                 secp384r1, secp521r1); P-256 is
+                                                                 upgraded to P-384 by default
 
   PROFILE                           ""                           ACME certificate profile name, if
                                                                  offered by the CA
@@ -670,10 +672,10 @@ those at the account level.
                                                                  SERVER_TYPE is a port number
 
   RENEW_ALLOW                       ""                           Days before expiry within which
-                                                                 renewal is allowed.  Empty renews
-                                                                 once a third of the certificate
-                                                                 lifetime remains; values longer
-                                                                 than the lifetime are ignored
+                                                                 renewal is allowed; empty renews once
+                                                                 a third of the certificate lifetime
+                                                                 remains. Values longer than the
+                                                                 certificate lifetime are ignored
 
   REUSE_PRIVATE_KEY                 "true"                       Reuse the existing private key when
                                                                  renewing a certificate
@@ -701,6 +703,10 @@ those at the account level.
 
   TOKEN_USER_ID                     ""                           User (and group, as user.group) that
                                                                  should own the token file
+
+  UPGRADE_PRIME256V1                "true"                       Upgrade prime256v1 domain keys to
+                                                                 secp384r1; set to "false" to keep
+                                                                 P-256
 
   USE_SINGLE_ACL                    "false"                      Apply the first ACL entry to all
                                                                  domains, including each SAN
@@ -754,10 +760,14 @@ protocol.
 Elliptic curve keys
 
 You can use Elliptic curve keys for both the account key and the domain
-key (different of course, don’t use the same key for both). prime256v1
-(NIST P-256) and secp384r1 (NIST P-384) are both fully supported.
-secp521r1 (NIST P-521) is included in the code, but not currently
-supported by Let’s Encrypt).
+key (different of course, don’t use the same key for both). secp384r1
+(NIST P-384) is the default; prime256v1 (NIST P-256) is supported, but
+deprecated. secp521r1 (NIST P-521) is included in the code, but not
+currently supported by Let’s Encrypt.
+
+If an existing private key or certificate uses a different algorithm to
+PRIVATE_KEY_ALG, getssl recreates the key and renews the certificate
+automatically.
 
 Preferred Chain
 

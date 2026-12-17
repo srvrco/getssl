@@ -27,7 +27,7 @@ teardown() {
     assert_equal $API 2
     assert_not_equal $URL_newAccount $URL_newNonce
     assert_not_equal $URL_newNonce $URL_newOrder
-    assert_not_equal $URL_newOrder $URL_revole
+    assert_not_equal $URL_newOrder $URL_revoke
 }
 
 
@@ -39,5 +39,5 @@ teardown() {
     assert_equal $API 2
     assert_not_equal $URL_newAccount $URL_newNonce
     assert_not_equal $URL_newNonce $URL_newOrder
-    assert_not_equal $URL_newOrder $URL_revole
+    assert_not_equal $URL_newOrder $URL_revoke
 }

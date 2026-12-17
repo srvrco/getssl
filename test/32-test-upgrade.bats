@@ -34,7 +34,7 @@ setup_file() {
         return "$errcode"
     fi
     n="$(jq '.|length' <$RELEASES)"
-    if [[ "$n" < 2 ]]; then
+    if [[ "$n" -lt 2 ]]; then
         echo "# Fewer than 2 ($n) stable releases detected in ${RELEASE_API%/latest}, can not run upgrade tests" >&3
         return 0
     fi

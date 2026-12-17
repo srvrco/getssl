@@ -392,7 +392,7 @@ AGREEMENT="https://letsencrypt.org/documents/LE-SA-v1.0.1-July-27-2015.pdf"
 ACCOUNT_EMAIL="me@example.com"
 ACCOUNT_KEY_LENGTH=4096
 ACCOUNT_KEY="/home/user/.getssl/account.key"
-PRIVATE_KEY_ALG="rsa"
+PRIVATE_KEY_ALG="secp384r1"
 
 # The time period within which you want to allow renewal of a certificate - this prevents hitting some of the rate limits.
 # Leave this blank (the default) to renew once a third of the certificate lifetime remains, so a
@@ -420,7 +420,7 @@ config file (again called `getssl.cfg`). An example of which is:
 
 #AGREEMENT="https://letsencrypt.org/documents/LE-SA-v1.1.1-August-1-2016.pdf"
 
-PRIVATE_KEY_ALG="rsa"
+PRIVATE_KEY_ALG="secp384r1"
 
 # Additional domains - this could be multiple domains / subdomains in a comma separated list
 SANS="www.example.org"
@@ -589,7 +589,7 @@ All variables below can be set at either the account level (`~/.getssl/getssl.cf
 | `OCSP_MUST_STAPLE` | `"false"` | Add the OCSP Must-Staple extension to the certificate |
 | `PREFERRED_CHAIN` | `""` | Substring match against issuer CN to select a specific root chain |
 | `PREVENT_NON_INTERACTIVE_RENEWAL` | `"false"` | Disallow non-interactive (cron) reissue of this certificate |
-| `PRIVATE_KEY_ALG` | `"rsa"` | Domain key algorithm (`rsa`, `prime256v1`, `secp384r1`, `secp521r1`) |
+| `PRIVATE_KEY_ALG` | `"secp384r1"` | Domain key algorithm (`rsa`, `prime256v1`, `secp384r1`, `secp521r1`); P-256 is upgraded to P-384 by default |
 | `PROFILE` | `""` | ACME certificate profile name, if offered by the CA |
 | `PUBLIC_DNS_SERVER` | `""` | Public DNS server to consult alongside the authoritative servers |
 | `RELOAD_CMD` | `""` | Command(s) to reload services after installing a new certificate |
@@ -604,6 +604,7 @@ All variables below can be set at either the account level (`~/.getssl/getssl.cf
 | `SSH_OPTS` | `""` | Extra options passed to `ssh` (e.g. `-p 1234 -i identity_file`) |
 | `SSLCONF` | `openssl.cnf` | Path to the OpenSSL configuration file |
 | `TOKEN_USER_ID` | `""` | User (and group, as `user.group`) that should own the token file |
+| `UPGRADE_PRIME256V1` | `"true"` | Upgrade `prime256v1` domain keys to `secp384r1`; set to `"false"` to keep P-256 |
 | `USE_SINGLE_ACL` | `"false"` | Apply the first `ACL` entry to all domains, including each SAN |
 | `VALIDATE_VIA_DNS` | `"false"` | Use the DNS-01 challenge instead of HTTP-01 |
 
@@ -649,10 +650,14 @@ protocol.
 ## Elliptic curve keys
 
 You can use Elliptic curve keys for both the account key and the domain
-key (different of course, don't use the same key for both). prime256v1
-(NIST P-256) and secp384r1 (NIST P-384) are both fully supported.
-secp521r1 (NIST P-521) is included in the code, but not currently
-supported by Let's Encrypt).
+key (different of course, don't use the same key for both). secp384r1
+(NIST P-384) is the default; prime256v1 (NIST P-256) is supported, but
+deprecated. secp521r1 (NIST P-521) is included in the code, but not
+currently supported by Let's Encrypt.
+
+If an existing private key or certificate uses a different algorithm to
+`PRIVATE_KEY_ALG`, getssl recreates the key and renews the certificate
+automatically.
 
 ## Preferred Chain
 

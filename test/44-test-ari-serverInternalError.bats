@@ -14,7 +14,7 @@ teardown() {
     if [ -e /getssl/test/curl ]; then
       rm /getssl/test/curl
     fi
-    if [ -e /tmp/mock.out]; then
+    if [ -e /tmp/mock.out ]; then
       rm /tmp/mock.out
     fi
 }
