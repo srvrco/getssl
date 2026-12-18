@@ -528,7 +528,8 @@ those at the account level.
   ACCOUNT_KEY                       "$WORKING_DIR/account.key"   Path to the account key file
 
   ACCOUNT_KEY_TYPE                  "rsa"                        Account key type (rsa, prime256v1,
-                                                                 secp384r1, secp521r1)
+                                                                 secp384r1, secp521r1, ML-DSA-44);
+                                                                 ML-DSA-44 requires OpenSSL 3.5+
 
   ACL                                                            Challenge file locations for the
                                                                  domain and each SAN (local, ssh:,
@@ -606,15 +607,15 @@ those at the account level.
   DOMAIN_CHAIN_LOCATION             ""                           Destination for a combined domain + CA
                                                                  certificate file
 
-  DOMAIN_KEY_CERT_LOCATION          ""                           Destination for a combined private
-                                                                 key + domain certificate file
+  DOMAIN_KEY_CERT_LOCATION          ""                           Destination for a combined private key
+                                                                 + domain certificate file
 
   DOMAIN_KEY_LENGTH                 4096                         Domain key length in bits (RSA only)
 
   DOMAIN_KEY_LOCATION               ""                           Destination for the private key file
 
-  DOMAIN_PEM_LOCATION               ""                           Destination for a combined private
-                                                                 key + domain + CA certificate file
+  DOMAIN_PEM_LOCATION               ""                           Destination for a combined private key
+                                                                 + domain + CA certificate file
 
   DOMAIN_STORAGE                    ~/.getssl                    Directory where all per-domain config
                                                                  and certificates are stored
@@ -656,8 +657,9 @@ those at the account level.
                                                                  reissue of this certificate
 
   PRIVATE_KEY_ALG                   "secp384r1"                  Domain key algorithm (rsa, prime256v1,
-                                                                 secp384r1, secp521r1, ML-DSA-44 (OpenSSL 3.5+);
-                                                                 P-256 is upgraded to P-384 by default
+                                                                 secp384r1, secp521r1, ML-DSA-44);
+                                                                 ML-DSA-44 requires OpenSSL 3.5+, P-256
+                                                                 is upgraded to P-384 by default
 
   PROFILE                           ""                           ACME certificate profile name, if
                                                                  offered by the CA
