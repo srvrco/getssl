@@ -711,15 +711,19 @@ check_config() { # check the config files for all obvious errors
     config_errors=true
   fi
   case "$PRIVATE_KEY_ALG" in
-    rsa|prime256v1|secp384r1|secp521r1)
+    rsa|prime256v1|secp384r1|secp521r1|ML-DSA-44)
       debug "checked PRIVATE_KEY_ALG " ;;
     *)
       info "${DOMAIN}: invalid PRIVATE_KEY_ALG - '$PRIVATE_KEY_ALG'"
       config_errors=true ;;
   esac
-  if [[ "$DUAL_RSA_ECDSA" == "true" ]] && [[ "$PRIVATE_KEY_ALG" == "rsa" ]]; then
-    info "${DOMAIN}: PRIVATE_KEY_ALG not set to an EC type and DUAL_RSA_ECDSA=\"true\""
-    config_errors=true
+  if [[ "$DUAL_RSA_ECDSA" == "true" ]]; then
+    case "$PRIVATE_KEY_ALG" in
+      prime256v1|secp384r1|secp521r1) ;;
+      *)
+        info "${DOMAIN}: PRIVATE_KEY_ALG not set to an EC type and DUAL_RSA_ECDSA=\"true\""
+        config_errors=true ;;
+    esac
   fi
 
   # get all domains into an array
@@ -1208,7 +1212,11 @@ create_csr() { # create a csr using a given key (if it doesn't already exist)
     if [[ "$OCSP_MUST_STAPLE" == "true" ]]; then
       printf "\n1.3.6.1.5.5.7.1.24 = DER:30:03:02:01:05" >> "$tmp_conf"
     fi
-    openssl req -new -sha256 -key "$csr_key" -subj "$CSR_SUBJECT" -reqexts SAN -config "$tmp_conf" > "$csr_file"
+    if [[ "$(get_key_alg "$csr_key")" == "ML-DSA-44" ]]; then
+      openssl req -new -key "$csr_key" -subj "$CSR_SUBJECT" -reqexts SAN -config "$tmp_conf" > "$csr_file"
+    else
+      openssl req -new -sha256 -key "$csr_key" -subj "$CSR_SUBJECT" -reqexts SAN -config "$tmp_conf" > "$csr_file"
+    fi
     rm -f "$tmp_conf"
   fi
 }
@@ -1229,6 +1237,8 @@ create_key() { # create a domain key (if it doesn't already exist)
         openssl genrsa "$key_len" > "$key_loc";;
       prime256v1|secp384r1|secp521r1)
         openssl ecparam -genkey -name "$key_type" > "$key_loc";;
+      ML-DSA-44)
+        openssl genpkey -algorithm "$key_type" -out "$key_loc";;
       *)
         error_exit "unknown private key algorithm type $key_loc";;
     esac
@@ -1244,6 +1254,9 @@ get_key_alg() { # print the algorithm of a private key (empty if unknown)
   local key_file="$1"
   if openssl rsa -in "$key_file" -noout 2>/dev/null; then
     echo "rsa"
+  elif openssl pkey -in "$key_file" -noout -text 2>/dev/null \
+      | grep -q 'ML-DSA-44'; then
+    echo "ML-DSA-44"
   elif openssl ec -in "$key_file" -noout 2>/dev/null; then
     openssl ec -in "$key_file" -noout -text 2>/dev/null \
       | sed -n 's/^ *ASN1 OID: *//p' | head -1
@@ -1260,6 +1273,8 @@ get_cert_alg() { # print the public key algorithm of a certificate (empty if unk
     id-ecPublicKey)
       openssl x509 -in "$cert_file" -noout -text 2>/dev/null \
         | sed -n 's/^ *ASN1 OID: *//p' | head -1 ;;
+    [Mm][Ll]-[Dd][Ss][Aa]-44|[Ii][Dd]-[Mm][Ll]-[Dd][Ss][Aa]-44)
+      echo "ML-DSA-44" ;;
   esac
 }
 
@@ -3299,7 +3314,7 @@ write_domain_template() { # write out a template file for a domain.
 		# Certificate profile to use.  If left blank then use the server default
 		#PROFILE=""
 
-		# Private key types - can be rsa, prime256v1, secp384r1 or secp521r1
+		# Private key types - can be rsa, prime256v1, secp384r1, secp521r1 or ML-DSA-44
 		#PRIVATE_KEY_ALG="secp384r1"
 
 		# Additional domains - this could be multiple domains / subdomains in a comma separated list
@@ -3395,7 +3410,7 @@ write_getssl_template() { # write out the main template file
 	ACCOUNT_KEY_LENGTH=4096
 	ACCOUNT_KEY="$WORKING_DIR/account.key"
 
-	# Account key and private key types - can be rsa, prime256v1, secp384r1 or secp521r1
+	# Account key types: rsa, prime256v1, secp384r1 or secp521r1. Private keys also support ML-DSA-44.
 	#ACCOUNT_KEY_TYPE="rsa"
 	PRIVATE_KEY_ALG="secp384r1"
 	#REUSE_PRIVATE_KEY="true"

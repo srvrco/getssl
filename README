@@ -656,8 +656,8 @@ those at the account level.
                                                                  reissue of this certificate
 
   PRIVATE_KEY_ALG                   "secp384r1"                  Domain key algorithm (rsa, prime256v1,
-                                                                 secp384r1, secp521r1); P-256 is
-                                                                 upgraded to P-384 by default
+                                                                 secp384r1, secp521r1, ML-DSA-44 (OpenSSL 3.5+);
+                                                                 P-256 is upgraded to P-384 by default
 
   PROFILE                           ""                           ACME certificate profile name, if
                                                                  offered by the CA

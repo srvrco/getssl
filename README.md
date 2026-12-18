@@ -589,7 +589,7 @@ All variables below can be set at either the account level (`~/.getssl/getssl.cf
 | `OCSP_MUST_STAPLE` | `"false"` | Add the OCSP Must-Staple extension to the certificate |
 | `PREFERRED_CHAIN` | `""` | Substring match against issuer CN to select a specific root chain |
 | `PREVENT_NON_INTERACTIVE_RENEWAL` | `"false"` | Disallow non-interactive (cron) reissue of this certificate |
-| `PRIVATE_KEY_ALG` | `"secp384r1"` | Domain key algorithm (`rsa`, `prime256v1`, `secp384r1`, `secp521r1`); P-256 is upgraded to P-384 by default |
+| `PRIVATE_KEY_ALG` | `"secp384r1"` | Domain key algorithm (`rsa`, `prime256v1`, `secp384r1`, `secp521r1`, `ML-DSA-44` (OpenSSL 3.5+); P-256 is upgraded to P-384 by default |
 | `PROFILE` | `""` | ACME certificate profile name, if offered by the CA |
 | `PUBLIC_DNS_SERVER` | `""` | Public DNS server to consult alongside the authoritative servers |
 | `RELOAD_CMD` | `""` | Command(s) to reload services after installing a new certificate |
