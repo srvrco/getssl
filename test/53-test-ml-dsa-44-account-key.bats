@@ -42,6 +42,11 @@ EOF_CONFIG
     run "${CODE_DIR}/getssl" -U -d -f "$GETSSL_HOST"
     assert_success
     check_output_for_errors
+
+    # Check the renewed certificate uses the default domain key algorithm
+    run openssl x509 -in "${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/${GETSSL_CMD_HOST}.crt" -noout -text
+    assert_success
+    assert_output --partial "secp384r1"
 }
 
 @test "Create and renew a certificate when account and private keys both use ML-DSA-44" {
@@ -85,4 +90,9 @@ EOF_CONFIG
     run "${CODE_DIR}/getssl" -U -d -f "$GETSSL_HOST"
     assert_success
     check_output_for_errors
+
+    # Check the renewed certificate uses ML-DSA-44
+    run openssl x509 -in "${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/${GETSSL_CMD_HOST}.crt" -noout -text
+    assert_success
+    assert_output --partial "ML-DSA-44"
 }
