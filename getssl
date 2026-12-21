@@ -717,6 +717,12 @@ check_config() { # check the config files for all obvious errors
       info "${DOMAIN}: invalid PRIVATE_KEY_ALG - '$PRIVATE_KEY_ALG'"
       config_errors=true ;;
   esac
+  if [[ "$ACCOUNT_KEY_TYPE" == "ML-DSA-44" || "$PRIVATE_KEY_ALG" == "ML-DSA-44" ]]; then
+    if ! openssl genpkey -algorithm ML-DSA-44 -out /dev/null 2>/dev/null; then
+      info "${DOMAIN}: OpenSSL does not support ML-DSA-44"
+      config_errors=true
+    fi
+  fi
   if [[ "$DUAL_RSA_ECDSA" == "true" ]]; then
     case "$PRIVATE_KEY_ALG" in
       prime256v1|secp384r1|secp521r1) ;;
@@ -4068,6 +4074,9 @@ if [[ ! -t 0 ]] && [[ "$PREVENT_NON_INTERACTIVE_RENEWAL" = "true" ]] && [[ $_SHO
   errmsg="${errmsg} but not completed due to PREVENT_NON_INTERACTIVE_RENEWAL=true in config"
   error_exit "$errmsg"
 fi
+
+# recreate the account key if its algorithm has changed.
+check_key_alg "$ACCOUNT_KEY" "$ACCOUNT_KEY_TYPE"
 
 # create account key if it doesn't exist.
 if [[ -s "$ACCOUNT_KEY" ]]; then
