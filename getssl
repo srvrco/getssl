@@ -1295,8 +1295,9 @@ check_key_alg() { # recreate a key which doesn't match the configured algorithm
     if [[ ! -t 0 ]] && [[ "$PREVENT_NON_INTERACTIVE_RENEWAL" == "true" ]]; then
       error_exit "${DOMAIN}: key algorithm upgrade requires renewal, but PREVENT_NON_INTERACTIVE_RENEWAL=true"
     fi
+    mv -f "$key_file" "${key_file}.bak" \
+      || error_exit "${DOMAIN}: failed to back up private key $key_file to ${key_file}.bak"
     info "${DOMAIN}: private key $key_file backed up to ${key_file}.bak"
-    mv -f "$key_file" "${key_file}.bak"
     _FORCE_RENEW=1
   fi
 }
@@ -4076,9 +4077,17 @@ if [[ ! -t 0 ]] && [[ "$PREVENT_NON_INTERACTIVE_RENEWAL" = "true" ]] && [[ $_SHO
   error_exit "$errmsg"
 fi
 
-# recreate the account key if its algorithm has changed.
+# recreate the account key if its algorithm has changed, or warn that it will be
+# recreated on the next certificate creation or renewal when only showing the account id.
 if [[ $_SHOW_ACCOUNT_ID -eq 0 ]]; then
   check_key_alg "$ACCOUNT_KEY" "$ACCOUNT_KEY_TYPE"
+elif [[ -s "$ACCOUNT_KEY" ]]; then
+  current_account_key_alg=$(get_key_alg "$ACCOUNT_KEY")
+  if [[ -n "$current_account_key_alg" ]] && [[ "$current_account_key_alg" != "$ACCOUNT_KEY_TYPE" ]]; then
+    info "WARNING: ${DOMAIN}: account key $ACCOUNT_KEY uses $current_account_key_alg," \
+      "but ACCOUNT_KEY_TYPE is $ACCOUNT_KEY_TYPE; the account will be recreated" \
+      "when certificates are next created or renewed"
+  fi
 fi
 
 # create account key if it doesn't exist.

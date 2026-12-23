@@ -8,6 +8,9 @@ load '/getssl/test/test_helper.bash'
 # This is run for every test
 teardown() {
     [ -n "$BATS_TEST_COMPLETED" ] || touch $BATS_RUN_TMPDIR/failed.skip
+    if [ -e /getssl/test/mv ]; then
+      rm /getssl/test/mv
+    fi
 }
 
 setup() {
@@ -79,4 +82,31 @@ EOF
     assert_files_not_equal \
         "${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/${GETSSL_CMD_HOST}.key.orig" \
         "${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/${GETSSL_CMD_HOST}.key"
+}
+
+@test "Fail renewal when the private key cannot be backed up" {
+    if [ -n "$STAGING" ]; then
+        skip "Using staging server, skipping internal test"
+    fi
+
+    key_file="${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/${GETSSL_CMD_HOST}.key"
+    cp "$key_file" "${key_file}.before-backup-failure"
+    cat <<- 'EOF_CONFIG' > "${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/getssl_test_specific.cfg"
+PRIVATE_KEY_ALG="secp384r1"
+EOF_CONFIG
+
+    cat <<- 'MOCK_MV' > /getssl/test/mv
+#!/usr/bin/env bash
+echo "simulated mv failure" >&2
+exit 1
+MOCK_MV
+    chmod +x "/getssl/test/mv"
+
+    run "${CODE_DIR}/getssl" -U -d -f "$GETSSL_HOST"
+    assert_failure
+    assert_line --partial "simulated mv failure"
+    assert_line --partial "failed to back up private key ${key_file} to ${key_file}.bak"
+    assert_files_equal \
+        "${key_file}.before-backup-failure" \
+        "$key_file"
 }

@@ -28,5 +28,41 @@ setup() {
 
     run ${CODE_DIR}/getssl --account-id ${GETSSL_HOST}
     assert_line --partial "Account Id is:"
+    refute_line --partial "WARNING:"
     assert_success
+
+    cp "${INSTALL_DIR}/.getssl/account.key" "${INSTALL_DIR}/.getssl/account.key.orig"
+    cat <<- 'EOF' > "${INSTALL_DIR}/.getssl/${GETSSL_CMD_HOST}/getssl_test_specific.cfg"
+ACCOUNT_KEY_TYPE="secp384r1"
+EOF
+
+    run "${CODE_DIR}/getssl" --account-id "${GETSSL_HOST}"
+    assert_line --partial "Account Id is:"
+    assert_line --partial "WARNING:"
+    assert_line --partial "account key ${INSTALL_DIR}/.getssl/account.key uses rsa, but ACCOUNT_KEY_TYPE is secp384r1"
+    assert_line --partial "the account will be recreated when certificates are next created or renewed"
+    assert_success
+    assert_files_equal \
+        "${INSTALL_DIR}/.getssl/account.key.orig" \
+        "${INSTALL_DIR}/.getssl/account.key"
+    assert_file_not_exist "${INSTALL_DIR}/.getssl/account.key.bak"
+}
+
+@test "Recreate the account key on renewal after ACCOUNT_KEY_TYPE changes" {
+    run "${CODE_DIR}/getssl" -U -d -f "${GETSSL_HOST}"
+    assert_success
+    assert_line --partial "private key ${INSTALL_DIR}/.getssl/account.key uses rsa, recreating it as secp384r1"
+    assert_line --partial "private key ${INSTALL_DIR}/.getssl/account.key backed up to ${INSTALL_DIR}/.getssl/account.key.bak"
+    check_output_for_errors
+
+    assert_files_equal \
+        "${INSTALL_DIR}/.getssl/account.key.orig" \
+        "${INSTALL_DIR}/.getssl/account.key.bak"
+    assert_files_not_equal \
+        "${INSTALL_DIR}/.getssl/account.key.orig" \
+        "${INSTALL_DIR}/.getssl/account.key"
+
+    run openssl ec -in "${INSTALL_DIR}/.getssl/account.key" -noout -text
+    assert_success
+    assert_output --partial "ASN1 OID: secp384r1"
 }
