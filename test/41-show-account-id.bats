@@ -49,6 +49,9 @@ EOF
 }
 
 @test "Recreate the account key on renewal after ACCOUNT_KEY_TYPE changes" {
+    if [ -n "$STAGING" ]; then
+        skip "Using staging server, skipping internal test"
+    fi
     run "${CODE_DIR}/getssl" -U -d -f "${GETSSL_HOST}"
     assert_success
     assert_line --partial "private key ${INSTALL_DIR}/.getssl/account.key uses rsa, recreating it as secp384r1"
