@@ -310,6 +310,7 @@
 # 2026-10-27 Renew once a third of the certificate lifetime remains (RENEW_ALLOW optional)
 # 2026-11-08 Fall back to expiry checks for invalid ARI renewal windows (#928)(zhechen-cs)
 # 2026-12-14 Default to secp384r1 and upgrade P-256 keys/certs (2.53)
+# 2026-12-23 Roll over account keys using ACME keyChange (2.54)
 # ----------------------------------------------------------------------------------------
 
 case :$SHELLOPTS: in
@@ -318,7 +319,7 @@ esac
 
 PROGNAME=${0##*/}
 PROGDIR="$(cd "$(dirname "$0")" || exit; pwd -P;)"
-VERSION="2.53"
+VERSION="2.54"
 
 # defaults
 ACCOUNT_KEY_LENGTH=4096
@@ -385,6 +386,7 @@ DNS_WAIT_RETRY_ADD="false"      # Try the dns_add_command again if the DNS recor
 
 # Private variables
 _ARI_STARTTIME=""
+_ACCOUNT_KEY_ROLLOVER=0
 _CHECK_ALL=0
 _CREATE_CONFIG=0
 _CURL_VERSION=""
@@ -700,7 +702,7 @@ check_config() { # check the config files for all obvious errors
 
   # check keys
   case "$ACCOUNT_KEY_TYPE" in
-    rsa|prime256v1|secp384r1|secp521r1)
+    rsa|prime256v1|secp384r1|secp521r1|ML-DSA-44)
       debug "checked ACCOUNT_KEY_TYPE " ;;
     *)
       info "${DOMAIN}: invalid ACCOUNT_KEY_TYPE - $ACCOUNT_KEY_TYPE"
@@ -711,15 +713,25 @@ check_config() { # check the config files for all obvious errors
     config_errors=true
   fi
   case "$PRIVATE_KEY_ALG" in
-    rsa|prime256v1|secp384r1|secp521r1)
+    rsa|prime256v1|secp384r1|secp521r1|ML-DSA-44)
       debug "checked PRIVATE_KEY_ALG " ;;
     *)
       info "${DOMAIN}: invalid PRIVATE_KEY_ALG - '$PRIVATE_KEY_ALG'"
       config_errors=true ;;
   esac
-  if [[ "$DUAL_RSA_ECDSA" == "true" ]] && [[ "$PRIVATE_KEY_ALG" == "rsa" ]]; then
-    info "${DOMAIN}: PRIVATE_KEY_ALG not set to an EC type and DUAL_RSA_ECDSA=\"true\""
-    config_errors=true
+  if [[ "$ACCOUNT_KEY_TYPE" == "ML-DSA-44" || "$PRIVATE_KEY_ALG" == "ML-DSA-44" ]]; then
+    if ! openssl genpkey -algorithm ML-DSA-44 -out /dev/null 2>/dev/null; then
+      info "${DOMAIN}: OpenSSL does not support ML-DSA-44"
+      config_errors=true
+    fi
+  fi
+  if [[ "$DUAL_RSA_ECDSA" == "true" ]]; then
+    case "$PRIVATE_KEY_ALG" in
+      prime256v1|secp384r1|secp521r1) ;;
+      *)
+        info "${DOMAIN}: PRIVATE_KEY_ALG not set to an EC type and DUAL_RSA_ECDSA=\"true\""
+        config_errors=true ;;
+    esac
   fi
 
   # get all domains into an array
@@ -1208,7 +1220,11 @@ create_csr() { # create a csr using a given key (if it doesn't already exist)
     if [[ "$OCSP_MUST_STAPLE" == "true" ]]; then
       printf "\n1.3.6.1.5.5.7.1.24 = DER:30:03:02:01:05" >> "$tmp_conf"
     fi
-    openssl req -new -sha256 -key "$csr_key" -subj "$CSR_SUBJECT" -reqexts SAN -config "$tmp_conf" > "$csr_file"
+    if [[ "$(get_key_alg "$csr_key")" == "ML-DSA-44" ]]; then
+      openssl req -new -key "$csr_key" -subj "$CSR_SUBJECT" -reqexts SAN -config "$tmp_conf" > "$csr_file"
+    else
+      openssl req -new -sha256 -key "$csr_key" -subj "$CSR_SUBJECT" -reqexts SAN -config "$tmp_conf" > "$csr_file"
+    fi
     rm -f "$tmp_conf"
   fi
 }
@@ -1229,6 +1245,8 @@ create_key() { # create a domain key (if it doesn't already exist)
         openssl genrsa "$key_len" > "$key_loc";;
       prime256v1|secp384r1|secp521r1)
         openssl ecparam -genkey -name "$key_type" > "$key_loc";;
+      ML-DSA-44)
+        openssl genpkey -algorithm "$key_type" -out "$key_loc";;
       *)
         error_exit "unknown private key algorithm type $key_loc";;
     esac
@@ -1244,6 +1262,9 @@ get_key_alg() { # print the algorithm of a private key (empty if unknown)
   local key_file="$1"
   if openssl rsa -in "$key_file" -noout 2>/dev/null; then
     echo "rsa"
+  elif openssl pkey -in "$key_file" -noout -text 2>/dev/null \
+      | grep -q 'ML-DSA-44'; then
+    echo "ML-DSA-44"
   elif openssl ec -in "$key_file" -noout 2>/dev/null; then
     openssl ec -in "$key_file" -noout -text 2>/dev/null \
       | sed -n 's/^ *ASN1 OID: *//p' | head -1
@@ -1260,7 +1281,32 @@ get_cert_alg() { # print the public key algorithm of a certificate (empty if unk
     id-ecPublicKey)
       openssl x509 -in "$cert_file" -noout -text 2>/dev/null \
         | sed -n 's/^ *ASN1 OID: *//p' | head -1 ;;
+    [Mm][Ll]-[Dd][Ss][Aa]-44|[Ii][Dd]-[Mm][Ll]-[Dd][Ss][Aa]-44)
+      echo "ML-DSA-44" ;;
   esac
+}
+
+check_account_key_alg() { # roll over (or with --account-id, warn about) an account key which doesn't match the configured algorithm
+  local current_alg
+  [[ -s "$ACCOUNT_KEY" ]] || return 0
+  current_alg=$(get_key_alg "$ACCOUNT_KEY")
+  [[ -n "$current_alg" ]] && [[ "$current_alg" != "$ACCOUNT_KEY_TYPE" ]] || return 0
+  if [[ $_SHOW_ACCOUNT_ID -eq 1 ]]; then
+    info "WARNING: ${DOMAIN}: account key $ACCOUNT_KEY uses $current_alg," \
+      "but ACCOUNT_KEY_TYPE is $ACCOUNT_KEY_TYPE; the account key will be changed" \
+      "using ACME keyChange when certificates are next created or renewed" \
+      "(the account ID will be preserved)"
+    return 0
+  fi
+  if [[ $API -ne 2 || -z "$URL_keyChange" ]]; then
+    error_exit "${DOMAIN}: ACME keyChange is required to change the account key algorithm, but the CA does not provide it"
+  fi
+  info "${DOMAIN}: account key $ACCOUNT_KEY uses $current_alg, rolling over to $ACCOUNT_KEY_TYPE using ACME keyChange"
+  if [[ ! -t 0 ]] && [[ "$PREVENT_NON_INTERACTIVE_RENEWAL" == "true" ]]; then
+    error_exit "${DOMAIN}: key algorithm upgrade requires renewal, but PREVENT_NON_INTERACTIVE_RENEWAL=true"
+  fi
+  _ACCOUNT_KEY_ROLLOVER=1
+  _FORCE_RENEW=1
 }
 
 check_key_alg() { # recreate a key which doesn't match the configured algorithm
@@ -1274,7 +1320,9 @@ check_key_alg() { # recreate a key which doesn't match the configured algorithm
     if [[ ! -t 0 ]] && [[ "$PREVENT_NON_INTERACTIVE_RENEWAL" == "true" ]]; then
       error_exit "${DOMAIN}: key algorithm upgrade requires renewal, but PREVENT_NON_INTERACTIVE_RENEWAL=true"
     fi
-    rm -f "$key_file"
+    mv -f "$key_file" "${key_file}.bak" \
+      || error_exit "${DOMAIN}: failed to back up private key $key_file to ${key_file}.bak"
+    info "${DOMAIN}: private key $key_file backed up to ${key_file}.bak"
     _FORCE_RENEW=1
   fi
 }
@@ -2351,6 +2399,14 @@ get_signing_params() { # get signing parameters from key
     jwk='{"e":"'"${pub_exp64}"'","kty":"RSA","n":"'"${pub_mod64}"'"}'
     jwkalg="RS256"
     signalg="sha256"
+   #elif openssl pkey -in "${skey}" -noout -text 2>/dev/null | grep -q 'ML-DSA-44'; then # ML-DSA key.
+   elif [[ "$(get_key_alg "$skey")" == "ML-DSA-44" ]]; then
+    pub64="$(openssl pkey -in "${skey}" -pubout -outform DER 2>/dev/null \
+             | tail -c 1312 \
+             | urlbase64)"
+    jwk='{"alg":"ML-DSA-44","kty":"AKP","pub":"'"${pub64}"'"}'
+    jwkalg="ML-DSA-44"
+    signalg="ML-DSA-44"
   elif openssl ec -in "${skey}" -noout 2>/dev/null ; then # Elliptic curve key.
     crv="$(openssl ec -in  "$skey" -noout -text 2>/dev/null | awk '$2 ~ "CURVE:" {print $3}')"
     if [[ -z "$crv" ]]; then
@@ -2849,6 +2905,7 @@ obtain_ca_resource_locations()
     URL_new_cert=$(echo "$ca_all_loc" | grep "new-cert" | awk -F'"' '{print $4}')
     #API v2
     URL_newAccount=$(echo "$ca_all_loc" | grep "newAccount" | awk -F'"' '{print $4}')
+    URL_keyChange=$(echo "$ca_all_loc" | grep "keyChange" | awk -F'"' '{print $4}')
     URL_newNonce=$(echo "$ca_all_loc" | grep "newNonce" | awk -F'"' '{print $4}')
     URL_newOrder=$(echo "$ca_all_loc" | grep "newOrder" | awk -F'"' '{print $4}')
     URL_revoke=$(echo "$ca_all_loc" | grep "revokeCert" | awk -F'"' '{print $4}')
@@ -3035,6 +3092,46 @@ set_server_type() { # uses SERVER_TYPE to set REMOTE_PORT and REMOTE_EXTRA
   fi
 }
 
+rollover_account_key() { # change the account key without changing the ACME account ID
+  local new_account_key old_jwk p64 pl64
+
+  [[ $_ACCOUNT_KEY_ROLLOVER -eq 1 ]] || return 0
+  [[ -n "$KID" ]] || error_exit "${DOMAIN}: cannot roll over the account key without an account ID"
+
+  new_account_key=$(mktemp "${ACCOUNT_KEY}.new.XXXXXX") || \
+    error_exit "${DOMAIN}: mktemp failed for the new account key"
+  create_key "$ACCOUNT_KEY_TYPE" "$new_account_key" "$ACCOUNT_KEY_LENGTH"
+  if [[ ! -s "$new_account_key" ]]; then
+    rm -f "$new_account_key"
+    error_exit "${DOMAIN}: failed to create the new account key"
+  fi
+
+  # RFC 8555 section 7.3.1: the inner JWS is signed by the new key and
+  # identifies both the existing account and the old public key.
+  old_jwk="$jwk"
+  get_signing_params "$new_account_key"
+  p64=$(printf '%s' "{\"alg\":\"$jwkalg\",\"jwk\":$jwk,\"url\":\"$URL_keyChange\"}" | urlbase64)
+  pl64=$(printf '%s' "{\"account\":\"$KID\",\"oldKey\":$old_jwk}" | urlbase64)
+  sign_string "${p64}.${pl64}" "$new_account_key" "$signalg"
+  get_signing_params "$ACCOUNT_KEY"
+
+  # Make the backup before changing either the server or local account key.
+  if ! cp -p "$ACCOUNT_KEY" "${ACCOUNT_KEY}.bak"; then
+    rm -f "$new_account_key"
+    error_exit "${DOMAIN}: failed to back up account key $ACCOUNT_KEY to ${ACCOUNT_KEY}.bak"
+  fi
+  info "${DOMAIN}: account key $ACCOUNT_KEY backed up to ${ACCOUNT_KEY}.bak"
+
+  # The outer JWS is signed by the old key using the existing account KID.
+  send_signed_request "$URL_keyChange" "{\"protected\":\"$p64\",\"payload\":\"$pl64\",\"signature\":\"$signed64\"}"
+  [[ "$code" == "200" ]] || \
+    error_exit "${DOMAIN}: ACME keyChange failed with $code: $(json_get "$response" detail); new key saved at $new_account_key"
+  mv -f "$new_account_key" "$ACCOUNT_KEY" || \
+    error_exit "${DOMAIN}: ACME keyChange succeeded, but installing the new key failed; move $new_account_key to $ACCOUNT_KEY before retrying"
+  get_signing_params "$ACCOUNT_KEY"
+  info "${DOMAIN}: ACME keyChange succeeded; account ID $KID preserved"
+}
+
 send_signed_request() { # Sends a request to the ACME server, signed with your private key.
   url=$1
   payload=$2
@@ -3122,7 +3219,7 @@ send_signed_request() { # Sends a request to the ACME server, signed with your p
         errcode=$?
       fi
 
-      if [[ $errcode -gt 0 || ( "$response" == "" && $url != *"revoke"* ) ]]; then
+      if [[ $errcode -gt 0 || ( "$response" == "" && $url != *"revoke"* && $url != "$URL_keyChange" ) ]]; then
         error_exit "ERROR curl \"$url\" failed with $errcode and returned \"$response\""
       fi
 
@@ -3200,9 +3297,14 @@ sign_string() { # sign a string with a given key and algorithm and return urlbas
   key=$2
   signalg=$3
 
-  if openssl rsa -in "${skey}" -noout 2>/dev/null ; then # RSA key
+  if openssl rsa -in "$key" -noout 2>/dev/null ; then # RSA key
     signed64="$(printf '%s' "${str}" | openssl dgst -"$signalg" -sign "$key" | urlbase64)"
-  elif openssl ec -in "${skey}" -noout 2>/dev/null ; then # Elliptic curve key.
+  elif openssl pkey -in "$key" -noout -text 2>/dev/null | grep -q 'ML-DSA-44'; then # ML-DSA key.
+    sign_input="$(mktemp 2>/dev/null || mktemp -t getssl)" || error_exit "mktemp failed"
+    printf '%s' "${str}" > "$sign_input"
+    signed64="$(openssl pkeyutl -sign -rawin -inkey "$key" -in "$sign_input" | urlbase64)"
+    rm -f "$sign_input"
+  elif openssl ec -in "$key" -noout 2>/dev/null ; then # Elliptic curve key.
     # ECDSA signature width
     # e.g. 521 bits requires 66 bytes to express, a signature consists of 2 integers so 132 bytes
     # https://crypto.stackexchange.com/questions/12299/ecc-key-size-and-signature-size/
@@ -3299,7 +3401,7 @@ write_domain_template() { # write out a template file for a domain.
 		# Certificate profile to use.  If left blank then use the server default
 		#PROFILE=""
 
-		# Private key types - can be rsa, prime256v1, secp384r1 or secp521r1
+		# Private key types - can be rsa, prime256v1, secp384r1, secp521r1 or ML-DSA-44 (OpenSSL 3.5+)
 		#PRIVATE_KEY_ALG="secp384r1"
 
 		# Additional domains - this could be multiple domains / subdomains in a comma separated list
@@ -3395,7 +3497,7 @@ write_getssl_template() { # write out the main template file
 	ACCOUNT_KEY_LENGTH=4096
 	ACCOUNT_KEY="$WORKING_DIR/account.key"
 
-	# Account key and private key types - can be rsa, prime256v1, secp384r1 or secp521r1
+	# Account and private key types - can be rsa, prime256v1, secp384r1, secp521r1 or ML-DSA-44 (OpenSSL 3.5+)
 	#ACCOUNT_KEY_TYPE="rsa"
 	PRIVATE_KEY_ALG="secp384r1"
 	#REUSE_PRIVATE_KEY="true"
@@ -4041,6 +4143,9 @@ if [[ ! -t 0 ]] && [[ "$PREVENT_NON_INTERACTIVE_RENEWAL" = "true" ]] && [[ $_SHO
   error_exit "$errmsg"
 fi
 
+# roll over the account key if its algorithm has changed (only warn with --account-id)
+check_account_key_alg
+
 # create account key if it doesn't exist.
 if [[ -s "$ACCOUNT_KEY" ]]; then
   debug "Account key exists at $ACCOUNT_KEY skipping generation"
@@ -4050,30 +4155,32 @@ else
 fi
 
 # if not reusing private key, then remove the old keys
-if [[ "$REUSE_PRIVATE_KEY" != "true" ]]; then
-  if [[ -s "$DOMAIN_DIR/${DOMAIN}.key" ]]; then
-    rm -f "$DOMAIN_DIR/${DOMAIN}.key"
+if [[ $_SHOW_ACCOUNT_ID -eq 0 ]]; then
+  if [[ "$REUSE_PRIVATE_KEY" != "true" ]]; then
+    if [[ -s "$DOMAIN_DIR/${DOMAIN}.key" ]]; then
+      rm -f "$DOMAIN_DIR/${DOMAIN}.key"
+    fi
+    if [[ -s "$DOMAIN_DIR/${DOMAIN}.ec.key" ]]; then
+      rm -f "$DOMAIN_DIR/${DOMAIN}.ec.key"
+    fi
   fi
-  if [[ -s "$DOMAIN_DIR/${DOMAIN}.ec.key" ]]; then
-    rm -f "$DOMAIN_DIR/${DOMAIN}.ec.key"
+
+  # create new domain keys if they don't already exist
+  if [[ "$DUAL_RSA_ECDSA" == "false" ]]; then
+    create_key "${PRIVATE_KEY_ALG}" "$DOMAIN_DIR/${DOMAIN}.key" "$DOMAIN_KEY_LENGTH"
+  else
+    create_key "rsa" "$DOMAIN_DIR/${DOMAIN}.key" "$DOMAIN_KEY_LENGTH"
+    create_key "${PRIVATE_KEY_ALG}" "$DOMAIN_DIR/${DOMAIN}.ec.key" "$DOMAIN_KEY_LENGTH"
   fi
-fi
+  # End of creating domain keys.
 
-# create new domain keys if they don't already exist
-if [[ "$DUAL_RSA_ECDSA" == "false" ]]; then
-  create_key "${PRIVATE_KEY_ALG}" "$DOMAIN_DIR/${DOMAIN}.key" "$DOMAIN_KEY_LENGTH"
-else
-  create_key "rsa" "$DOMAIN_DIR/${DOMAIN}.key" "$DOMAIN_KEY_LENGTH"
-  create_key "${PRIVATE_KEY_ALG}" "$DOMAIN_DIR/${DOMAIN}.ec.key" "$DOMAIN_KEY_LENGTH"
-fi
-# End of creating domain keys.
-
-#create CSR's
-if [[ "$DUAL_RSA_ECDSA" == "false" ]]; then
-  create_csr "$DOMAIN_DIR/${DOMAIN}.csr" "$DOMAIN_DIR/${DOMAIN}.key"
-else
-  create_csr "$DOMAIN_DIR/${DOMAIN}.csr" "$DOMAIN_DIR/${DOMAIN}.key"
-  create_csr "$DOMAIN_DIR/${DOMAIN}.ec.csr" "$DOMAIN_DIR/${DOMAIN}.ec.key"
+  # create CSR's
+  if [[ "$DUAL_RSA_ECDSA" == "false" ]]; then
+    create_csr "$DOMAIN_DIR/${DOMAIN}.csr" "$DOMAIN_DIR/${DOMAIN}.key"
+  else
+    create_csr "$DOMAIN_DIR/${DOMAIN}.csr" "$DOMAIN_DIR/${DOMAIN}.key"
+    create_csr "$DOMAIN_DIR/${DOMAIN}.ec.csr" "$DOMAIN_DIR/${DOMAIN}.ec.key"
+  fi
 fi
 
 # use account key to register with CA
@@ -4122,6 +4229,8 @@ if [[ ${_SHOW_ACCOUNT_ID} -eq 1 ]]; then
   echo "Account Id is: $KID"
   graceful_exit
 fi
+
+rollover_account_key
 # end of registering account with CA
 
 # verify each domain
