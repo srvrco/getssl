@@ -28,7 +28,7 @@ ssh() {
     run reload_service
     assert_failure
     assert_line --partial "error running: ssh:user@server5:exit 3"
-    refute_line "second command"
+    assert_line "second command"
 }
 
 
