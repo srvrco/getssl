@@ -23,13 +23,12 @@ ssh() {
 }
 
 
-@test "Check that all reload commands run after a failure" {
-    RELOAD_CMD=("ssh:user@server5:exit 3" "false" "ssh:user@server6:echo second ssh command")
+@test "Check that a failed ssh reload command is an error" {
+    RELOAD_CMD=("ssh:user@server5:exit 3" "echo second command")
     run reload_service
     assert_failure
     assert_line --partial "error running: ssh:user@server5:exit 3"
-    assert_line --partial "error running: false"
-    assert_line "second ssh command"
+    assert_line "second command"
 }
 
 

@@ -2939,7 +2939,7 @@ reload_service() {  # Runs a command to reload services ( via ssh if needed)
         # shellcheck disable=SC2086
         if ! ssh $SSH_OPTS "$sshhost" "${command}" $_REDIRECT_OUTPUT ; then
           echo -e "${PROGNAME}: error running: $ARELOAD_CMD" >&2
-          reload_failed=true
+          ssh_reload_failed=true
         fi
         # allow 2 seconds for services to restart
         sleep 2
@@ -2951,8 +2951,8 @@ reload_service() {  # Runs a command to reload services ( via ssh if needed)
         fi
       fi
     done
-    if [[ "$reload_failed" == "true" ]]; then
-      error_exit "one or more reload commands failed"
+    if [[ "$ssh_reload_failed" == "true" ]]; then
+      error_exit "one or more ssh reload commands failed"
     fi
   fi
 }
