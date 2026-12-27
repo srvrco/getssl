@@ -310,7 +310,7 @@
 # 2026-10-27 Renew once a third of the certificate lifetime remains (RENEW_ALLOW optional)
 # 2026-11-08 Fall back to expiry checks for invalid ARI renewal windows (#928)(zhechen-cs)
 # 2026-12-14 Default to secp384r1 and upgrade P-256 keys/certs (2.53)
-# 2026-12-24 Exit with an error if an ssh reload command fails (2.54)
+# 2026-12-24 Exit with an error if an ssh reload command fails (#938}(Bungic)
 # ----------------------------------------------------------------------------------------
 
 case :$SHELLOPTS: in
@@ -319,7 +319,7 @@ esac
 
 PROGNAME=${0##*/}
 PROGDIR="$(cd "$(dirname "$0")" || exit; pwd -P;)"
-VERSION="2.54"
+VERSION="2.53"
 
 # defaults
 ACCOUNT_KEY_LENGTH=4096
