@@ -310,6 +310,7 @@
 # 2026-10-27 Renew once a third of the certificate lifetime remains (RENEW_ALLOW optional)
 # 2026-11-08 Fall back to expiry checks for invalid ARI renewal windows (#928)(zhechen-cs)
 # 2026-12-14 Default to secp384r1 and upgrade P-256 keys/certs (2.53)
+# 2026-12-24 Exit with an error if an ssh reload command fails (#938}(Bungic)
 # ----------------------------------------------------------------------------------------
 
 case :$SHELLOPTS: in
@@ -2926,6 +2927,7 @@ purge_archive() { # purge archive of old, invalid, certificates
 reload_service() {  # Runs a command to reload services ( via ssh if needed)
   if [[ -n "$RELOAD_CMD" ]]; then
     info "reloading SSL services"
+    local ssh_reload_failed=false
     for ARELOAD_CMD in "${RELOAD_CMD[@]}"
     do
       if [[ "${ARELOAD_CMD:0:4}" == "ssh:" ]] ; then
@@ -2935,7 +2937,10 @@ reload_service() {  # Runs a command to reload services ( via ssh if needed)
         debug "ssh $SSH_OPTS $sshhost ${command} $_REDIRECT_OUTPUT"
         # shellcheck disable=SC2029
         # shellcheck disable=SC2086
-        ssh $SSH_OPTS "$sshhost" "${command}" $_REDIRECT_OUTPUT
+        if ! ssh $SSH_OPTS "$sshhost" "${command}" $_REDIRECT_OUTPUT ; then
+          echo -e "${PROGNAME}: error running: $ARELOAD_CMD" >&2
+          ssh_reload_failed=true
+        fi
         # allow 2 seconds for services to restart
         sleep 2
       else
@@ -2945,6 +2950,9 @@ reload_service() {  # Runs a command to reload services ( via ssh if needed)
         fi
       fi
     done
+    if [[ "$ssh_reload_failed" == "true" ]]; then
+      error_exit "one or more ssh reload commands failed"
+    fi
   fi
 }
 
