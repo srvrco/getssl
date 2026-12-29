@@ -311,6 +311,7 @@
 # 2026-11-08 Fall back to expiry checks for invalid ARI renewal windows (#928)(zhechen-cs)
 # 2026-12-14 Default to secp384r1 and upgrade P-256 keys/certs (2.53)
 # 2026-12-24 Exit with an error if an ssh reload command fails (#938}(Bungic)
+# 2026-12-27 Better error if curl returns 60: it is a certificate verification failure, often outdated CA certificates, not only missing SNI (#891)(zerafachris)
 # ----------------------------------------------------------------------------------------
 
 case :$SHELLOPTS: in
@@ -841,7 +842,7 @@ check_getssl_upgrade() { # check if a more recent release is available
   release_data="$(curl ${_NOMETER:---silent} --user-agent "$CURL_USERAGENT" -H 'Accept: application/vnd.github.v3+json' "$RELEASE_API")"
   errcode=$?
   if [[ $errcode -eq 60 ]]; then
-    error_exit "curl needs updating, your version does not support SNI (multiple SSL domains on a single IP)"
+    error_exit "curl error 60: the server's SSL certificate could not be verified, check that your CA certificates are up to date (or that your curl is recent enough to support SNI, multiple SSL domains on a single IP)"
   elif [[ $errcode -gt 0 ]]; then
     error_exit "curl error checking releases: $errcode"
   fi
@@ -895,7 +896,7 @@ check_getssl_upgrade() { # check if a more recent release is available
   debug curl errcode=$errcode
 
   if [[ $errcode -eq 60 ]]; then
-    error_exit "curl needs updating, your version does not support SNI (multiple SSL domains on a single IP)"
+    error_exit "curl error 60: the server's SSL certificate could not be verified, check that your CA certificates are up to date (or that your curl is recent enough to support SNI, multiple SSL domains on a single IP)"
   elif [[ $errcode -gt 0 ]]; then
     error_exit "curl error downloading release: $errcode"
   fi
