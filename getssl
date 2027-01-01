@@ -312,6 +312,7 @@
 # 2026-12-14 Default to secp384r1 and upgrade P-256 keys/certs (2.53)
 # 2026-12-24 Exit with an error if an ssh reload command fails (#938}(Bungic)
 # 2026-12-27 Better error if curl returns 60: it is a certificate verification failure, often outdated CA certificates, not only missing SNI (#891)(zerafachris)
+# 2026-12-27 Exit with an error if a davs, ftps, ftpes or sftp upload fails (2.54)
 # ----------------------------------------------------------------------------------------
 
 case :$SHELLOPTS: in
@@ -320,7 +321,7 @@ esac
 
 PROGNAME=${0##*/}
 PROGDIR="$(cd "$(dirname "$0")" || exit; pwd -P;)"
-VERSION="2.53"
+VERSION="2.54"
 
 # defaults
 ACCOUNT_KEY_LENGTH=4096
@@ -1092,12 +1093,16 @@ copy_file_to_location() { # copies a file, using scp, sftp or ftp if required.
       if [ -n "$FTP_PORT" ]; then SFTP_PORT="-P $FTP_PORT"; else SFTP_PORT=""; fi
       debug "sftp $SFTP_OPTS user=$ftpuser - pass=$ftppass - host=$ftphost port=$FTP_PORT dir=$ftpdirn file=$ftpfile"
       debug "from dir=$fromdir  file=$fromfile"
+      # batch mode (-b) makes sftp fail if a command fails, BatchMode=no keeps password authentication
       # shellcheck disable=SC2086
-      sshpass -p "$ftppass" sftp $SFTP_OPTS $SFTP_PORT "$ftpuser@$ftphost" <<- _EOF
+      if ! sshpass -p "$ftppass" sftp -oBatchMode=no -b - $SFTP_OPTS $SFTP_PORT "$ftpuser@$ftphost" <<- _EOF
 			cd $ftpdirn
 			lcd $fromdir
 			put ./$fromfile
 			_EOF
+      then
+        error_exit "problem copying $cert to $ftphost using sftp"
+      fi
     elif [[ "${to:0:5}" == "davs:" ]] ; then
       debug "using davs to copy the file from $from"
       davsuser=$(echo "$to"| awk -F: '{print $2}')
@@ -1113,7 +1118,9 @@ copy_file_to_location() { # copies a file, using scp, sftp or ftp if required.
       debug "davs user=$davsuser - pass=$davspass - host=$davshost port=$davsport dir=$davsdirn file=$davsfile"
       debug "from dir=$fromdir  file=$fromfile"
       # shellcheck disable=SC2086
-      curl ${_NOMETER} -u "${davsuser}:${davspass}" -T "${fromdir}/${fromfile}" "https://${davshost}:${davsport}${davsdirn}${davsfile}"
+      if ! curl ${_NOMETER} --fail -u "${davsuser}:${davspass}" -T "${fromdir}/${fromfile}" "https://${davshost}:${davsport}${davsdirn}${davsfile}" ; then
+        error_exit "problem copying $cert to $davshost using davs"
+      fi
     elif [[ "${to:0:6}" == "ftpes:" ]] || [[ "${to:0:5}" == "ftps:" ]] ; then
       # FTPES (FTP over explicit TLS/SSL, port 21) and FTPS (FTP over implicit TLS/SSL, port 990).
       debug "using ${to:0:5} to copy the file from $from"
@@ -1138,12 +1145,16 @@ copy_file_to_location() { # copies a file, using scp, sftp or ftp if required.
         # shellcheck disable=SC2086
         debug curl ${_NOMETER} $FTPS_OPTIONS --ftp-ssl --ftp-ssl-reqd -u "${ftpuser}:${ftppass}" -T "${fromdir}/${fromfile}" "ftps://${ftphost}${SFTP_PORT}/${ftpdirn}/"
         # shellcheck disable=SC2086
-        curl ${_NOMETER} $FTPS_OPTIONS --ftp-ssl-reqd -u "${ftpuser}:${ftppass}" -T "${fromdir}/${fromfile}" "ftps://${ftphost}${SFTP_PORT}/${ftpdirn}/"
+        if ! curl ${_NOMETER} $FTPS_OPTIONS --ftp-ssl-reqd -u "${ftpuser}:${ftppass}" -T "${fromdir}/${fromfile}" "ftps://${ftphost}${SFTP_PORT}/${ftpdirn}/" ; then
+          error_exit "problem copying $cert to $ftphost using ftps"
+        fi
       else
         # shellcheck disable=SC2086
         debug curl ${_NOMETER} $FTPS_OPTIONS --ftp-ssl --ftp-ssl-reqd -u "${ftpuser}:${ftppass}" -T "${fromdir}/${fromfile}" "ftp://${ftphost}${SFTP_PORT}/${ftpdirn}/"
         # shellcheck disable=SC2086
-        curl ${_NOMETER} $FTPS_OPTIONS --ftp-ssl-reqd -u "${ftpuser}:${ftppass}" -T "${fromdir}/${fromfile}" "ftp://${ftphost}${SFTP_PORT}/${ftpdirn}/"
+        if ! curl ${_NOMETER} $FTPS_OPTIONS --ftp-ssl-reqd -u "${ftpuser}:${ftppass}" -T "${fromdir}/${fromfile}" "ftp://${ftphost}${SFTP_PORT}/${ftpdirn}/" ; then
+          error_exit "problem copying $cert to $ftphost using ftpes"
+        fi
       fi
     else
       if ! mkdir -p "$(dirname "$to")" ; then
